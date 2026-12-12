@@ -2,7 +2,8 @@
 
 Build, signing, tool and git failures: things that broke the work, not the app.
 
-| Id  | Family | What failed | Status |
-|-----|--------|-------------|--------|
+| Id       | Family | What failed                                           | Status |
+|----------|--------|-------------------------------------------------------|--------|
+| FAIL_001 | `git/` | First push refused (403): wrong GitHub account active | fixed  |
 
-None yet. Next id: FAIL_001.
+Next id: FAIL_002.
