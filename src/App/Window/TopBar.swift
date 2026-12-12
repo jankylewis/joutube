@@ -17,7 +17,7 @@ final class TopBar: NSView {
     private lazy var clean = PixelButton("CLEAN", tip: "Clean player: play videos in the embedded player (Cmd+Shift+C)") {
         [weak self] in self?.onAction?(.toggleClean)
     }
-    private lazy var pin = PixelButton("PIN", tip: "Float on top of other windows (Cmd+T)") {
+    private lazy var pin = PixelButton("PIN", tip: "Float on top of other windows (Cmd+Shift+P)") {
         [weak self] in self?.onAction?(.toggleFloat)
     }
 

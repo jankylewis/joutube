@@ -91,6 +91,19 @@ enum Settings {
         get { store.object(forKey: "cleanPlayer") as? Bool ?? true }
         set { store.set(newValue, forKey: "cleanPlayer") }
     }
+    /// The open tabs' addresses, and which one is shown, restored at launch.
+    static var tabs: [String] {
+        get { store.stringArray(forKey: "tabs") ?? [] }
+        set { store.set(newValue, forKey: "tabs") }
+    }
+    static var tabTitles: [String] {
+        get { store.stringArray(forKey: "tabTitles") ?? [] }
+        set { store.set(newValue, forKey: "tabTitles") }
+    }
+    static var selectedTab: Int {
+        get { store.integer(forKey: "selectedTab") }
+        set { store.set(newValue, forKey: "selectedTab") }
+    }
     static var floating: Bool {
         get { store.bool(forKey: "floating") }
         set { store.set(newValue, forKey: "floating") }

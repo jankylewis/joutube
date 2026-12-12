@@ -7,6 +7,8 @@ import WebKit
 final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     let view: WKWebView
     var onWatch: ((URL) -> Void)?
+    /// A YouTube link to open in a new tab (Cmd+click, or a link that asks for a new window).
+    var onNewTab: ((URL) -> Void)?
     var cleanPlayer: Bool {
         didSet {
             applyScripts()
@@ -34,6 +36,9 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessa
     }
 
     func load(_ url: URL) { view.load(URLRequest(url: url)) }
+
+    /// Stops pressing play (the tab is being hidden), so a pause is not undone (BUG_002).
+    func stopPressingPlay() { starter?.invalidate() }
 
     func openFullPage(_ url: URL) {
         fullPageID = Links.videoID(url)
@@ -86,11 +91,11 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessa
         decisionHandler(.allow)
     }
 
-    /// Links that open a new window: YouTube ones load here, others in the default browser.
+    /// Links that open a new window: YouTube ones in a new tab, others in the default browser.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let url = action.request.url {
-            if Links.opensInside(url) { webView.load(action.request) } else { NSWorkspace.shared.open(url) }
+            if Links.opensInside(url) { onNewTab?(url) } else { NSWorkspace.shared.open(url) }
         }
         return nil
     }
@@ -98,8 +103,12 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessa
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard let body = message.body as? [String: Any], body["kind"] as? String == "watch",
-              let text = body["url"] as? String, let url = URL(string: text) else { return }
-        onWatch?(url)
+        guard let body = message.body as? [String: Any], let text = body["url"] as? String,
+              let url = URL(string: text) else { return }
+        switch body["kind"] as? String {
+        case "watch": onWatch?(url)
+        case "newTab": onNewTab?(url)
+        default: break
+        }
     }
 }

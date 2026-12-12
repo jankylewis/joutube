@@ -17,9 +17,14 @@ only, ads removed, videos in a clean full-window player.
 | Ad boxes         | Feed, search and page ad boxes are hidden                                                 |
 | Ad skipping      | A video ad that still starts is skipped (and muted while it shows)                        |
 | Outside links    | Any non-YouTube link opens in your default browser                                        |
+| Tabs             | Many tabs; switching pauses the video you leave and resumes it when you come back         |
 
 If a video's owner does not allow the embedded player, Joutube opens YouTube's full page for it
 instead (ads still removed there). **FULL PAGE** in the bar does the same on request.
+
+Tabs are saved and come back at the next launch. Only the shown tab loads; the others load
+when first clicked, so many tabs cost little and never play at once. Cmd+click a video to open
+it in a new tab.
 
 ## Keys
 
@@ -30,9 +35,13 @@ instead (ads still removed there). **FULL PAGE** in the bar does the same on req
 | `Cmd R`                     | Reload                                         |
 | `Cmd L`                     | Search box                                     |
 | `Cmd =` / `Cmd -` / `Cmd 0` | Zoom in / out / actual size                    |
-| `Cmd Shift C`               | Clean player on / off                          |
+| `Cmd Shift C`               | Clean player on / off (CLEAN)                  |
 | `Cmd Shift O`               | Open YouTube's full page for the video playing |
-| `Cmd T`                     | Float on top of other windows                  |
+| `Cmd Shift P`               | Float on top of other windows (PIN)            |
+| `Cmd T` / `Cmd W`           | New tab / close tab                            |
+| `Cmd Shift T`               | Reopen the last closed tab                     |
+| `Cmd 1` ... `Cmd 9`         | Go to tab 1 ... 8, or the last tab             |
+| `Ctrl Tab` / `Cmd Shift ]`  | Next tab (with Shift / `[`: previous tab)      |
 | `Ctrl Cmd F`                | Full screen                                    |
 
 The search box takes words or a pasted video link (`youtu.be/...`, `watch?v=`, shorts).
@@ -54,17 +63,18 @@ build turns it into the app icon. No picture is kept in this repository.
 
 ```
 Joutube.app/Contents/MacOS/Joutube --readback /tmp/jt.jsonl --open "lofi hip hop" --click-first-video
+Joutube.app/Contents/MacOS/Joutube --readback /tmp/jt.jsonl --open <video> --tab <video> --next-tab-at 6
 ```
 
 writes a line every 3 s for a minute: page address, video time, paused, ad state, player
-errors. A playing video's time grows between two lines.
+errors, and every tab's video time. A playing video's time grows between two lines.
 
 ## Layout
 
 ```
 Package.swift   JoutubeCore (links, block list), Joutube (app), JoutubeChecks
 src/Core        pure logic, checked by src/Checks
-src/App         Main (start, menus, readback), Window (bar, buttons), Web (pages, player, scripts)
+src/App         Main (start, menus, readback), Window (bars, tabs row), Web (tab, pages, player, scripts)
 src/scripts     build_app.sh
 hubs/           every bug, failure, lesson and limit, written down
 ```

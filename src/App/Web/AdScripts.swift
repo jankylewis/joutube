@@ -77,19 +77,22 @@ enum AdScripts {
     """#
 
     /// In the YouTube pages: a click on a video link is sent to the app (clean player) instead of
-    /// opening YouTube's own watch page. `__JOUTUBE_WATCH__` becomes true or false.
+    /// opening YouTube's own watch page; Cmd+click on any YouTube link asks for a new tab.
+    /// `__JOUTUBE_WATCH__` becomes true or false.
     static let bridgeTemplate = #"""
     window.__joutubeWatch = __JOUTUBE_WATCH__;
     document.addEventListener('click', function (e) {
-      if (!window.__joutubeWatch || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (e.button !== 0 || e.ctrlKey || e.shiftKey || e.altKey) return;
       const a = e.target && e.target.closest && e.target.closest('a[href]');
       if (!a) return;
       const url = new URL(a.href, location.href);
       if (!/(^|\.)youtube\.com$/.test(url.hostname)) return;
-      if (url.pathname !== '/watch' && !url.pathname.startsWith('/shorts/')) return;
+      const video = url.pathname === '/watch' || url.pathname.startsWith('/shorts/');
+      const kind = e.metaKey ? 'newTab' : (window.__joutubeWatch && video ? 'watch' : null);
+      if (!kind) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      window.webkit.messageHandlers.joutube.postMessage({ kind: 'watch', url: url.href });
+      window.webkit.messageHandlers.joutube.postMessage({ kind: kind, url: url.href });
     }, true);
     """#
 

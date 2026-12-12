@@ -28,7 +28,7 @@ enum MainMenu {
             item("Actual Size", #selector(MainWindow.jtZoomReset(_:)), "0"),
             .separator(),
             item("Clean Player", #selector(MainWindow.jtToggleClean(_:)), "c", [.command, .shift]),
-            item("Float on Top", #selector(MainWindow.jtToggleFloat(_:)), "t"),
+            item("Float on Top", #selector(MainWindow.jtToggleFloat(_:)), "p", [.command, .shift]),
             item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
         ]))
         main.addItem(submenu("Go", [
@@ -40,7 +40,23 @@ enum MainMenu {
             item("Search", #selector(MainWindow.jtFocusSearch(_:)), "l"),
             item("Open Full Page", #selector(MainWindow.jtFullPage(_:)), "o", [.command, .shift]),
         ]))
+        main.addItem(submenu("Tabs", [
+            item("New Tab", #selector(MainWindow.jtNewTab(_:)), "t"),
+            item("Close Tab", #selector(MainWindow.jtCloseTab(_:)), "w"),
+            item("Reopen Closed Tab", #selector(MainWindow.jtReopenTab(_:)), "t", [.command, .shift]),
+            .separator(),
+            item("Next Tab", #selector(MainWindow.jtNextTab(_:)), "]", [.command, .shift]),
+            item("Previous Tab", #selector(MainWindow.jtPreviousTab(_:)), "[", [.command, .shift]),
+            item("Next Tab", #selector(MainWindow.jtNextTab(_:)), "\t", [.control]),
+            item("Previous Tab", #selector(MainWindow.jtPreviousTab(_:)), "\t", [.control, .shift]),
+            .separator(),
+        ] + (1...9).map { number in
+            let pick = item(number == 9 ? "Last Tab" : "Tab \(number)", #selector(MainWindow.jtSelectTab(_:)), "\(number)")
+            pick.tag = number
+            return pick
+        }))
         let window = submenu("Window", [
+            item("Close Window", #selector(NSWindow.performClose(_:)), "w", [.command, .shift]),
             item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
             item("Zoom", #selector(NSWindow.performZoom(_:)), ""),
         ])

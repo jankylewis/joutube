@@ -35,6 +35,9 @@ final class Player: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessag
         starter = WebSetup.pressPlay(view)
     }
 
+    /// Stops pressing play (the tab is being hidden), so a pause is not undone (BUG_002).
+    func stopPressingPlay() { starter?.invalidate() }
+
     func stop() {
         starter?.invalidate()
         WebSetup.pauseAll(view)

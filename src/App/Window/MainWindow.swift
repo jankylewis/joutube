@@ -2,18 +2,22 @@ import AppKit
 import JoutubeCore
 import WebKit
 
-/// The one window: the bar on top, and below it either the YouTube pages or the clean player.
-/// Menu actions use `jt` names so a focused web view never takes them for its own `goBack:`.
+/// The one window: the bar, the tab row, and the shown tab's pages. Tabs are saved on every
+/// change and restored at launch. Menu actions use `jt` names so a focused web view never takes
+/// them for its own `goBack:`.
 final class MainWindow: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
-    let browser: Browser
-    let player: Player
     let bar = TopBar()
-    private var inPlayer = false
-    var isPlayerShown: Bool { inPlayer }
+    let tabBar = TabBar()
+    private let content = NSView()
+    private let rules: WKContentRuleList?
+    private(set) var tabs: [Tab] = []
+    private(set) var selected = 0
+    private var closed: [URL] = []
+
+    var current: Tab { tabs[selected] }
 
     init(rules: WKContentRuleList?) {
-        browser = Browser(rules: rules, cleanPlayer: Settings.cleanPlayer)
-        player = Player(rules: rules)
+        self.rules = rules
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Joutube"
@@ -25,11 +29,16 @@ final class MainWindow: NSWindowController, NSWindowDelegate, NSMenuItemValidati
         window.center()
         window.setFrameAutosaveName("JoutubeMain")
         window.level = Settings.floating ? .floating : .normal
-        browser.onWatch = { [weak self] url in self?.showPlayer(url) }
-        player.onFullPage = { [weak self] url in self?.openFullPage(url) }
         bar.onAction = { [weak self] action in self?.handle(action) }
-        refreshBar()
-        browser.load(Links.home)
+        tabBar.onSelect = { [weak self] index in self?.select(index) }
+        tabBar.onClose = { [weak self] index in self?.closeTab(index) }
+        tabBar.onNew = { [weak self] in self?.newTab(Links.home) }
+        let titles = Settings.tabTitles
+        for (index, text) in Settings.tabs.enumerated() {
+            if let url = URL(string: text) { tabs.append(makeTab(url, title: index < titles.count ? titles[index] : nil)) }
+        }
+        if tabs.isEmpty { tabs.append(makeTab(Links.home)) }
+        select(min(max(0, Settings.selectedTab), tabs.count - 1))
     }
 
     @available(*, unavailable)
@@ -37,57 +46,84 @@ final class MainWindow: NSWindowController, NSWindowDelegate, NSMenuItemValidati
 
     private func layOut(in window: NSWindow) {
         let root = NSView()
-        for view in [bar, browser.view, player.view] as [NSView] {
+        for view in [bar, tabBar, content] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
         }
-        var constraints = [
+        NSLayoutConstraint.activate([
             bar.topAnchor.constraint(equalTo: root.topAnchor),
-            bar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            bar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             bar.heightAnchor.constraint(equalToConstant: TopBar.height),
-        ]
-        for page in [browser.view, player.view] {
-            constraints += [
-                page.topAnchor.constraint(equalTo: bar.bottomAnchor),
-                page.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-                page.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-                page.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            ]
-        }
-        NSLayoutConstraint.activate(constraints)
-        player.view.isHidden = true
+            tabBar.topAnchor.constraint(equalTo: bar.bottomAnchor),
+            tabBar.heightAnchor.constraint(equalToConstant: TabBar.height),
+            content.topAnchor.constraint(equalTo: tabBar.bottomAnchor),
+            content.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+        ] + [bar, tabBar, content].flatMap { [
+            $0.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            $0.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+        ] })
         window.contentView = root
     }
 
-    private var activePage: WKWebView { inPlayer ? player.view : browser.view }
+    // MARK: Tabs
 
-    // MARK: Player
-
-    func showPlayer(_ url: URL) {
-        player.play(url)
-        setPlayerShown(true)
+    private func makeTab(_ url: URL, title: String? = nil) -> Tab {
+        let tab = Tab(rules: rules, open: url, title: title)
+        tab.onChange = { [weak self] in self?.refresh() }
+        tab.onNewTab = { [weak self] url in self?.newTab(url) }
+        return tab
     }
 
-    func closePlayer() {
-        player.stop()
-        setPlayerShown(false)
+    func newTab(_ url: URL) {
+        tabs.insert(makeTab(url), at: selected + 1)
+        select(selected + 1)
     }
 
-    func openFullPage(_ url: URL) {
-        closePlayer()
-        browser.openFullPage(url)
+    func select(_ index: Int) {
+        guard tabs.indices.contains(index) else { return }
+        if index != selected, tabs.indices.contains(selected), current.view.superview != nil { current.deactivate() }
+        content.subviews.forEach { $0.removeFromSuperview() }
+        selected = index
+        let tab = current
+        tab.view.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(tab.view)
+        NSLayoutConstraint.activate([
+            tab.view.topAnchor.constraint(equalTo: content.topAnchor),
+            tab.view.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            tab.view.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            tab.view.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+        ])
+        tab.activate()
+        window?.makeFirstResponder(tab.activePage)
+        refresh()
     }
 
-    private func setPlayerShown(_ shown: Bool) {
-        inPlayer = shown
-        player.view.isHidden = !shown
-        browser.view.isHidden = shown
-        bar.setPlayerMode(shown)
-        window?.makeFirstResponder(activePage)
+    func closeTab(_ index: Int) {
+        guard tabs.indices.contains(index) else { return }
+        let tab = tabs[index]
+        if let url = tab.address { closed.append(url) }
+        tab.activePage?.evaluateJavaScript("document.querySelectorAll('video').forEach(v => v.pause())")
+        tab.view.removeFromSuperview()
+        tabs.remove(at: index)
+        if tabs.isEmpty { tabs.append(makeTab(Links.home)) }
+        if index == selected {
+            selected = -1   // the closed tab is gone: nothing to pause
+            select(min(index, tabs.count - 1))
+        } else {
+            if index < selected { selected -= 1 }   // the shown tab keeps playing untouched
+            refresh()
+        }
     }
 
-    private func refreshBar() { bar.show(clean: browser.cleanPlayer, floating: window?.level == .floating) }
+    private func refresh() {
+        tabBar.show(titles: tabs.map(\.title), selected: selected)
+        bar.setPlayerMode(current.inPlayer)
+        bar.show(clean: Settings.cleanPlayer, floating: window?.level == .floating)
+        window?.title = tabs.indices.contains(selected) ? "\(current.title) - Joutube" : "Joutube"
+        let kept = tabs.filter { $0.address != nil }
+        Settings.tabs = kept.compactMap { $0.address?.absoluteString }
+        Settings.tabTitles = kept.map(\.title)
+        Settings.selectedTab = selected
+    }
 
     // MARK: Actions (bar and menus)
 
@@ -104,44 +140,43 @@ final class MainWindow: NSWindowController, NSWindowDelegate, NSMenuItemValidati
         }
     }
 
-    /// A link or words from the search box, `--open`, or anywhere else.
+    /// A link or words from the search box, `--open`, or anywhere else, in the shown tab.
     func open(_ text: String) {
-        guard let url = Links.searchTarget(text) else { return }
-        if browser.cleanPlayer, Links.videoID(url) != nil {
-            showPlayer(url)
-        } else {
-            if inPlayer { closePlayer() }
-            browser.load(url)
-        }
+        if let url = Links.searchTarget(text) { current.open(url) }
     }
 
-    @objc func jtBack(_ sender: Any?) {
-        if inPlayer { closePlayer() } else { browser.view.goBack() }
-    }
-    @objc func jtForward(_ sender: Any?) { if !inPlayer { browser.view.goForward() } }
-    @objc func jtReload(_ sender: Any?) { activePage.reload() }
+    @objc func jtBack(_ sender: Any?) { current.back() }
+    @objc func jtForward(_ sender: Any?) { current.forward() }
+    @objc func jtReload(_ sender: Any?) { current.activePage?.reload() }
     @objc func jtFocusSearch(_ sender: Any?) { window?.makeFirstResponder(bar.search) }
+    @objc func jtHome(_ sender: Any?) { current.open(Links.home) }
+    @objc func jtFullPage(_ sender: Any?) { current.openFullPage() }
+    @objc func jtNewTab(_ sender: Any?) { newTab(Links.home) }
+    @objc func jtCloseTab(_ sender: Any?) { closeTab(selected) }
+    @objc func jtNextTab(_ sender: Any?) { select((selected + 1) % tabs.count) }
+    @objc func jtPreviousTab(_ sender: Any?) { select((selected + tabs.count - 1) % tabs.count) }
 
-    @objc func jtHome(_ sender: Any?) {
-        if inPlayer { closePlayer() }
-        browser.load(Links.home)
+    @objc func jtReopenTab(_ sender: Any?) {
+        if let url = closed.popLast() { newTab(url) }
     }
 
-    @objc func jtFullPage(_ sender: Any?) {
-        if let url = player.current { openFullPage(url) }
+    /// Cmd+1 ... Cmd+8 pick that tab; Cmd+9 the last one (the menu item's tag).
+    @objc func jtSelectTab(_ sender: Any?) {
+        guard let tag = (sender as? NSMenuItem)?.tag else { return }
+        select(tag == 9 ? tabs.count - 1 : tag - 1)
     }
 
     @objc func jtToggleClean(_ sender: Any?) {
-        browser.cleanPlayer.toggle()
-        Settings.cleanPlayer = browser.cleanPlayer
-        refreshBar()
+        Settings.cleanPlayer.toggle()
+        tabs.forEach { $0.setCleanPlayer(Settings.cleanPlayer) }
+        refresh()
     }
 
     @objc func jtToggleFloat(_ sender: Any?) {
         guard let window else { return }
         window.level = window.level == .floating ? .normal : .floating
         Settings.floating = window.level == .floating
-        refreshBar()
+        refresh()
     }
 
     @objc func jtZoomIn(_ sender: Any?) { setZoom(Settings.zoom + 0.1) }
@@ -149,18 +184,18 @@ final class MainWindow: NSWindowController, NSWindowDelegate, NSMenuItemValidati
     @objc func jtZoomReset(_ sender: Any?) { setZoom(1.0) }
 
     private func setZoom(_ value: CGFloat) {
-        let zoom = min(3.0, max(0.5, (value * 10).rounded() / 10))
-        Settings.zoom = zoom
-        browser.view.pageZoom = zoom
-        player.view.pageZoom = zoom
+        Settings.zoom = min(3.0, max(0.5, (value * 10).rounded() / 10))
+        tabs.forEach { $0.setZoom(Settings.zoom) }
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(jtToggleClean): item.state = browser.cleanPlayer ? .on : .off
+        case #selector(jtToggleClean): item.state = Settings.cleanPlayer ? .on : .off
         case #selector(jtToggleFloat): item.state = window?.level == .floating ? .on : .off
-        case #selector(jtFullPage): return inPlayer
-        case #selector(jtForward): return !inPlayer && browser.view.canGoForward
+        case #selector(jtFullPage): return current.inPlayer
+        case #selector(jtForward): return !current.inPlayer && current.browserPage?.canGoForward == true
+        case #selector(jtReopenTab): return !closed.isEmpty
+        case #selector(jtSelectTab): return item.tag == 9 || item.tag <= tabs.count
         default: break
         }
         return true

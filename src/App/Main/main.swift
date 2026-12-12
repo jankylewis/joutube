@@ -11,8 +11,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         WebSetup.loadRules { [weak self] rules in
             let window = MainWindow(rules: rules)
             self?.main = window
-            window.showWindow(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            // A readback run shows its window but never becomes the active app: the user's keys
+            // keep going to the app they are typing in (BUG_002).
+            if CommandLine.arguments.contains("--readback") {
+                window.window?.orderFrontRegardless()
+            } else {
+                window.showWindow(nil)
+                NSApp.activate(ignoringOtherApps: true)
+            }
             Readback.start(window, arguments: CommandLine.arguments)
         }
     }
