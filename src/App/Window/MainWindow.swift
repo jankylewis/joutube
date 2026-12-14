@@ -13,6 +13,8 @@ final class MainWindow: NSWindowController, NSWindowDelegate, NSMenuItemValidati
     private(set) var tabs: [Tab] = []
     private(set) var selected = 0
     private var closed: [URL] = []
+    /// Tabs opened in the background since the last switch: the next one goes after them.
+    private var backgroundOpened = 0
 
     var current: Tab { tabs[selected] }
 
@@ -70,12 +72,20 @@ final class MainWindow: NSWindowController, NSWindowDelegate, NSMenuItemValidati
         let tab = Tab(rules: rules, open: url, title: title)
         tab.onChange = { [weak self] in self?.refresh() }
         tab.onNewTab = { [weak self] url in self?.newTab(url) }
+        tab.onBackgroundTab = { [weak self] url in self?.newTab(url, show: false) }
         return tab
     }
 
-    func newTab(_ url: URL) {
-        tabs.insert(makeTab(url), at: selected + 1)
-        select(selected + 1)
+    /// A new tab after the shown one. Not shown (`show: false`): the shown tab stays as it is,
+    /// and the new one loads when first clicked; several in a row keep the order they were opened.
+    func newTab(_ url: URL, show: Bool = true) {
+        if show {
+            tabs.insert(makeTab(url), at: selected + 1)
+            return select(selected + 1)
+        }
+        backgroundOpened += 1
+        tabs.insert(makeTab(url), at: min(selected + backgroundOpened, tabs.count))
+        refresh()
     }
 
     func select(_ index: Int) {
@@ -83,6 +93,7 @@ final class MainWindow: NSWindowController, NSWindowDelegate, NSMenuItemValidati
         if index != selected, tabs.indices.contains(selected), current.view.superview != nil { current.deactivate() }
         content.subviews.forEach { $0.removeFromSuperview() }
         selected = index
+        backgroundOpened = 0
         let tab = current
         tab.view.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(tab.view)

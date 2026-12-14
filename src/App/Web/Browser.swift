@@ -5,10 +5,14 @@ import WebKit
 /// YouTube's own pages (home, search, subscriptions, sign-in), locked to YouTube. With the clean
 /// player on, a video is never opened here: it goes to `onWatch`.
 final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
-    let view: WKWebView
+    let view: PageView
     var onWatch: ((URL) -> Void)?
     /// A YouTube link to open in a new tab (Cmd+click, or a link that asks for a new window).
     var onNewTab: ((URL) -> Void)?
+    /// Right-click, Open in New Tab: a new tab that is not shown, so the video playing goes on.
+    var onBackgroundTab: ((URL) -> Void)?
+    /// The YouTube link under the pointer at the last right-click, nil when there was none.
+    private(set) var contextLink: URL?
     var cleanPlayer: Bool {
         didSet {
             applyScripts()
@@ -29,6 +33,7 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessa
         WebSetup.listen(view, self)
         view.navigationDelegate = self
         view.uiDelegate = self
+        view.onMenu = { [weak self] menu in self?.editMenu(menu) }
         // YouTube changes pages without loading them (autoplay, keyboard), so watch the address too.
         urlWatch = view.observe(\.url, options: [.new]) { [weak self] web, _ in
             DispatchQueue.main.async { self?.addressChanged(web.url) }
@@ -100,11 +105,27 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessa
         return nil
     }
 
+    /// WebKit's "Open Link in New Window" becomes "Open in New Tab", opened in the background.
+    func editMenu(_ menu: NSMenu) {
+        guard contextLink != nil,
+              let index = menu.items.firstIndex(where: { $0.identifier?.rawValue == "WKMenuItemIdentifierOpenLinkInNewWindow" })
+        else { return }
+        let item = NSMenuItem(title: "Open in New Tab", action: #selector(openContextLinkInNewTab), keyEquivalent: "")
+        item.target = self
+        menu.removeItem(at: index)
+        menu.insertItem(item, at: index)
+    }
+
+    @objc func openContextLinkInNewTab() {
+        if let contextLink { onBackgroundTab?(contextLink) }
+    }
+
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard let body = message.body as? [String: Any], let text = body["url"] as? String,
-              let url = URL(string: text) else { return }
+        guard let body = message.body as? [String: Any], let text = body["url"] as? String else { return }
+        if body["kind"] as? String == "contextLink" { contextLink = URL(string: text); return }
+        guard let url = URL(string: text) else { return }
         switch body["kind"] as? String {
         case "watch": onWatch?(url)
         case "newTab": onNewTab?(url)

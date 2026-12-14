@@ -31,6 +31,8 @@ if [[ -f $picture ]]; then
         sips -z $((size * 2)) $((size * 2)) "$picture" --out "$set/icon_${size}x${size}@2x.png" >/dev/null
     done
     iconutil -c icns "$set" -o "$app/Contents/Resources/AppIcon.icns"
+    # The same picture, unframed, for the Dock while the app runs (see DockPicture.swift).
+    sips -z 512 512 "$picture" --out "$app/Contents/Resources/DockPicture.png" >/dev/null
     icon_line="<key>CFBundleIconFile</key><string>AppIcon</string>"
     echo "icon: $picture"
 else

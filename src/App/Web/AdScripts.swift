@@ -94,6 +94,13 @@ enum AdScripts {
       e.stopImmediatePropagation();
       window.webkit.messageHandlers.joutube.postMessage({ kind: kind, url: url.href });
     }, true);
+    // Right-click: tell the app which YouTube link is under the pointer, for Open in New Tab.
+    document.addEventListener('contextmenu', function (e) {
+      const a = e.target && e.target.closest && e.target.closest('a[href]');
+      const url = a ? new URL(a.href, location.href) : null;
+      const inside = url && /(^|\.)youtube\.com$/.test(url.hostname);
+      window.webkit.messageHandlers.joutube.postMessage({ kind: 'contextLink', url: inside ? url.href : '' });
+    }, true);
     """#
 
     static func bridge(watchMode: Bool) -> String {

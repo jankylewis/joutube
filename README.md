@@ -17,14 +17,14 @@ only, ads removed, videos in a clean full-window player.
 | Ad boxes         | Feed, search and page ad boxes are hidden                                                 |
 | Ad skipping      | A video ad that still starts is skipped (and muted while it shows)                        |
 | Outside links    | Any non-YouTube link opens in your default browser                                        |
-| Tabs             | Many tabs; switching pauses the video you leave and resumes it when you come back         |
+| Tabs             | Many tabs; a video keeps playing when you switch away, so several can play at once        |
 
 If a video's owner does not allow the embedded player, Joutube opens YouTube's full page for it
 instead (ads still removed there). **FULL PAGE** in the bar does the same on request.
 
 Tabs are saved and come back at the next launch. Only the shown tab loads; the others load
-when first clicked, so many tabs cost little and never play at once. Cmd+click a video to open
-it in a new tab.
+when first clicked, so many tabs cost little. Cmd+click a video to open it in a new tab and go
+there; right-click it and choose **Open in New Tab** to open it behind the one you watch.
 
 ## Keys
 
@@ -57,7 +57,9 @@ zsh src/scripts/build_app.sh --install  # also copies it to /Applications and op
 ```
 
 **Icon:** bring your own. Put a PNG at `~/Library/Application Support/Joutube/icon.png` and the
-build turns it into the app icon. No picture is kept in this repository.
+build turns it into the app icon. No picture is kept in this repository. While the app runs,
+the Dock shows the picture as it is, without the dark frame macOS puts around icon files (and
+shares it with LazyDock, when installed).
 
 ## Check it yourself
 

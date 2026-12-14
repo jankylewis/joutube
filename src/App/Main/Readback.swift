@@ -3,7 +3,8 @@ import WebKit
 
 /// Proof that the app works, from the app itself (see hubs/lessons/LESSON_01):
 ///   Joutube --readback <file> [--open <link or search>] [--click-first-video]
-///           [--cmd-click-first-video] [--tab <link>]... [--next-tab-at <tick>]...
+///           [--cmd-click-first-video] [--right-click-first-video] [--tab <link>]...
+///           [--next-tab-at <tick>]... [--fullscreen-at <tick>] [--exit-fullscreen-at <tick>]
 /// writes, every 3 s for a minute, what both views show: address, video time, paused, ad state,
 /// player errors. A video playing = its time keeps growing between two reports.
 enum Readback {
@@ -14,6 +15,7 @@ enum Readback {
       adShowing: !!document.querySelector('.ad-showing'),
       adCreated: !!document.querySelector('.ad-created'),
       videoLinks: document.querySelectorAll('a#thumbnail[href*="/watch"]').length,
+      fullscreen: !!document.fullscreenElement,
       error: (document.querySelector('.ytp-error') || {}).innerText || null,
       adBoxes: document.querySelectorAll('ytd-ad-slot-renderer, ytd-in-feed-ad-layout-renderer').length,
       visibleAdBoxes: [...document.querySelectorAll('ytd-ad-slot-renderer, ytd-in-feed-ad-layout-renderer')].filter(e => e.offsetParent !== null).length
@@ -22,6 +24,10 @@ enum Readback {
     /// The same first video, clicked with Cmd held: must open in a new tab.
     static let cmdClickFirstVideo = "(a => a && a.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true })))"
         + "(document.querySelector('a#thumbnail[href*=\"/watch\"]'))"
+    /// A right-click on the first video: the page tells the app the link (`contextLink`).
+    static let rightClickFirstVideo = "(a => a && a.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })))"
+        + "(document.querySelector('a#thumbnail[href*=\"/watch\"]'))"
+    static let fullscreen = "(e => e && e.requestFullscreen())(document.querySelector('#movie_player') || document.querySelector('video'))"
     static let clickFirstVideo = "(document.querySelector('a#thumbnail[href*=\"/watch\"]') || {click(){}}).click()"
 
     static func start(_ window: MainWindow, arguments: [String]) {
@@ -38,26 +44,49 @@ enum Readback {
         guard let path = value("--readback") else { return }
         let click = arguments.contains("--click-first-video")
         let cmdClick = arguments.contains("--cmd-click-first-video")
+        let rightClick = arguments.contains("--right-click-first-video")
+        let fullAt = value("--fullscreen-at").flatMap(Int.init), exitAt = value("--exit-fullscreen-at").flatMap(Int.init)
         var tick = 0
         Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { timer in
             tick += 1
             if click && tick == 4 { window.current.browserPage?.evaluateJavaScript(clickFirstVideo) }
             if cmdClick && tick == 4 { window.current.browserPage?.evaluateJavaScript(cmdClickFirstVideo) }
+            if rightClick && tick == 4 { window.current.browserPage?.evaluateJavaScript(rightClickFirstVideo) }
+            if rightClick && tick == 5 { chooseOpenInNewTab(window) }
+            if tick == fullAt { window.current.activePage?.evaluateJavaScript(fullscreen) }
+            if tick == exitAt { window.current.activePage?.evaluateJavaScript("document.exitFullscreen()") }
             if switches.contains(tick) { window.jtNextTab(nil) }
             if tick >= 20 { timer.invalidate() }
             report(window) { line in append(line, to: path) }
         }
     }
 
+    /// The menu WebKit would show on a link, edited by the app, then its "Open in New Tab" chosen.
+    private static func chooseOpenInNewTab(_ window: MainWindow) {
+        guard let browser = window.current.browser else { return }
+        let menu = NSMenu()
+        menu.addItem(NSMenuItem(title: "Open Link", action: nil, keyEquivalent: ""))
+        let webKitItem = NSMenuItem(title: "Open Link in New Window", action: nil, keyEquivalent: "")
+        webKitItem.identifier = NSUserInterfaceItemIdentifier("WKMenuItemIdentifierOpenLinkInNewWindow")
+        menu.addItem(webKitItem)
+        browser.editMenu(menu)
+        let titles = menu.items.map(\.title)
+        NSLog("Joutube readback: right-click menu \(titles)")
+        if let item = menu.items.first(where: { $0.title == "Open in New Tab" }) { menu.performActionForItem(at: menu.index(of: item)) }
+    }
+
     private static func report(_ window: MainWindow, done: @escaping (String) -> Void) {
         let tab = window.current
+        let page = tab.activePage
+        let size = page.map { "\"\(Int($0.frame.width))x\(Int($0.frame.height))\"" } ?? "null"
+        let inOwnWindow = page.map { $0.window !== window.window } ?? false
         read(tab.playerPage) { player in
             read(tab.browserPage) { browser in
                 let stamp = ISO8601DateFormatter().string(from: Date())
                 let tabs = window.tabs.map { "\"\($0.title.replacingOccurrences(of: "\"", with: "'"))\"" }.joined(separator: ",")
                 videos(window.tabs) { all in
                     done("{\"at\":\"\(stamp)\",\"tab\":\(window.selected),\"tabs\":[\(tabs)],\"videos\":[\(all)],"
-                        + "\"inPlayer\":\(tab.inPlayer),\"player\":\(player),\"browser\":\(browser)}")
+                        + "\"inPlayer\":\(tab.inPlayer),\"pageSize\":\(size),\"pageInOtherWindow\":\(inOwnWindow),\"player\":\(player),\"browser\":\(browser)}")
                 }
             }
         }

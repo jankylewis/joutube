@@ -25,13 +25,13 @@ enum WebSetup {
         }
     }
 
-    static func makeView(rules: WKContentRuleList?) -> WKWebView {
+    static func makeView(rules: WKContentRuleList?) -> PageView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()   // keeps the YouTube sign-in between launches
         config.mediaTypesRequiringUserActionForPlayback = []
         config.preferences.isElementFullscreenEnabled = true
         if let rules { config.userContentController.add(rules) }
-        let view = WKWebView(frame: .zero, configuration: config)
+        let view = PageView(frame: .zero, configuration: config)
         view.customUserAgent = userAgent
         view.allowsBackForwardNavigationGestures = true
         view.underPageBackgroundColor = .black
@@ -68,6 +68,15 @@ enum WebSetup {
 
     static func pauseAll(_ view: WKWebView) {
         view.evaluateJavaScript("document.querySelectorAll('video').forEach(v => v.pause())")
+    }
+}
+
+/// A web page view whose right-click menu the app may change before it opens.
+final class PageView: WKWebView {
+    var onMenu: ((NSMenu) -> Void)?
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        super.willOpenMenu(menu, with: event)
+        onMenu?(menu)
     }
 }
 

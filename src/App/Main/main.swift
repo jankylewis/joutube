@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = MainMenu.build()
+        DockPicture.show()
         WebSetup.loadRules { [weak self] rules in
             let window = MainWindow(rules: rules)
             self?.main = window
